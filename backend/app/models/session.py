@@ -1,15 +1,13 @@
 from datetime import datetime, timezone
 from pydantic import BaseModel, Field
-from app.models.finding import Finding
-from app.models.test_case import TestCase
+from app.models.app_context import AppContext
+from app.models.threat import ThreatModel
 
 
 class Session(BaseModel):
-    id: str
-    apk_path: str
-    package_name: str
-    app_name: str
-    findings: list[Finding] = Field(default_factory=list)
-    tests: list[TestCase] = Field(default_factory=list)
-    status: str = "ready"   # ready | generating | done
+    session_id: str
+    status: str = "uploaded"  # uploaded | extracted | generating | done
+    app_context: AppContext = Field(default_factory=AppContext)
+    missing_questions: list[str] = Field(default_factory=list)
+    threat_model: ThreatModel | None = None
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))

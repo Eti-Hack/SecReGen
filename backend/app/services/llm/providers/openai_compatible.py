@@ -3,7 +3,7 @@ from app.services.llm.base import LLMMessage, LLMProvider, LLMResponse
 
 
 class OpenAICompatibleProvider(LLMProvider):
-    """Provider générique compatible API OpenAI (Mistral, Together, LM Studio…)."""
+    """Generic OpenAI-compatible API provider (Mistral, Together, LM Studio…)."""
 
     def __init__(self):
         import openai  # noqa: PLC0415

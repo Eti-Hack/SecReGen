@@ -3,40 +3,48 @@ import { AnimatePresence, motion } from 'framer-motion'
 import { ChevronLeft } from 'lucide-react'
 import AppShell from './components/Layout/AppShell'
 import UploadZone from './components/UploadZone'
-import FindingsList from './components/FindingsList'
-import TestPreview from './components/TestPreview'
+import QuestionForm from './components/QuestionForm'
+import ThreatModelView from './components/ThreatModelView'
+import { LanguageProvider, useLanguage } from './lib/i18n'
 
-const STEPS = ['upload', 'findings', 'tests']
+const STEPS = ['upload', 'questions', 'results']
 
-const fadeSlide = {
+const fade = {
   initial: { opacity: 0, y: 12 },
   animate: { opacity: 1, y: 0 },
   exit:    { opacity: 0, y: -8 },
   transition: { duration: 0.2 },
 }
 
-export default function App() {
-  const [step, setStep]       = useState('upload')
-  const [session, setSession] = useState(null)
-  const [tests, setTests]     = useState([])
+function AppContent() {
+  const { t, lang } = useLanguage()
+  const [step, setStep]               = useState('upload')
+  const [sessionId, setSessionId]     = useState(null)
+  const [questions, setQuestions]     = useState([])
+  const [threatModel, setThreatModel] = useState(null)
 
-  function onAnalyzed(data) {
-    setSession(data)
-    setStep('findings')
+  const STEP_LABELS = [t.stepContext, t.stepQuestions, t.stepModel]
+
+  function onAnalyzed({ session_id, missing_questions }) {
+    setSessionId(session_id)
+    setQuestions(missing_questions || [])
+    setStep('questions')
   }
 
-  function onTestsGenerated(generatedTests) {
-    setTests(generatedTests)
-    setStep('tests')
+  function onModelGenerated(model) {
+    setThreatModel(model)
+    setStep('results')
   }
 
   function goBack() {
-    setStep(step === 'tests' ? 'findings' : 'upload')
+    if (step === 'results') setStep('questions')
+    else if (step === 'questions') setStep('upload')
   }
+
+  const stepIdx = STEPS.indexOf(step)
 
   return (
     <AppShell>
-      {/* Bouton retour */}
       <AnimatePresence>
         {step !== 'upload' && (
           <motion.button
@@ -45,21 +53,20 @@ export default function App() {
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             onClick={goBack}
-            className="mt-6 mb-1 flex items-center gap-1 text-sm text-text-3 hover:text-text transition-colors outline-none focus-visible:shadow-focus rounded"
+            className="mt-6 mb-2 flex items-center gap-1 text-sm text-text-3 hover:text-text transition-colors outline-none focus-visible:shadow-focus rounded"
           >
             <ChevronLeft size={16} strokeWidth={1.75} />
-            Retour
+            {t.back}
           </motion.button>
         )}
       </AnimatePresence>
 
-      {/* Indicateur d'étapes */}
       {step !== 'upload' && (
-        <div className="flex items-center gap-2 mb-6">
-          {['Analyse', 'Findings', 'Tests'].map((label, i) => {
+        <div className="flex items-center gap-2 mb-6 mt-2">
+          {STEP_LABELS.map((label, i) => {
             const s = STEPS[i]
             const active = s === step
-            const done   = STEPS.indexOf(step) > i
+            const done   = stepIdx > i
             return (
               <div key={s} className="flex items-center gap-2">
                 <div className={[
@@ -69,33 +76,45 @@ export default function App() {
                   {i + 1}
                 </div>
                 <span className={`text-xs ${active ? 'text-text font-medium' : 'text-text-3'}`}>{label}</span>
-                {i < 2 && <span className="text-border mx-1">—</span>}
+                {i < STEP_LABELS.length - 1 && <span className="text-border mx-1">—</span>}
               </div>
             )
           })}
         </div>
       )}
 
-      {/* Contenu de l'étape courante */}
       <AnimatePresence mode="wait">
         {step === 'upload' && (
-          <motion.div key="upload" {...fadeSlide}>
-            <UploadZone onAnalyzed={onAnalyzed} />
+          <motion.div key="upload" {...fade}>
+            <UploadZone onAnalyzed={onAnalyzed} lang={lang} />
           </motion.div>
         )}
 
-        {step === 'findings' && session && (
-          <motion.div key="findings" {...fadeSlide}>
-            <FindingsList session={session} onTestsGenerated={onTestsGenerated} />
+        {step === 'questions' && (
+          <motion.div key="questions" {...fade}>
+            <QuestionForm
+              sessionId={sessionId}
+              questions={questions}
+              lang={lang}
+              onModelGenerated={onModelGenerated}
+            />
           </motion.div>
         )}
 
-        {step === 'tests' && (
-          <motion.div key="tests" {...fadeSlide}>
-            <TestPreview tests={tests} sessionId={session?.session_id} />
+        {step === 'results' && threatModel && (
+          <motion.div key="results" {...fade}>
+            <ThreatModelView sessionId={sessionId} model={threatModel} />
           </motion.div>
         )}
       </AnimatePresence>
     </AppShell>
+  )
+}
+
+export default function App() {
+  return (
+    <LanguageProvider>
+      <AppContent />
+    </LanguageProvider>
   )
 }

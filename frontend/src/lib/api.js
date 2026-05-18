@@ -1,33 +1,26 @@
-const BASE = '/api'
+const BASE = '/api';
 
-async function request(method, path, body, isFormData = false) {
-  const opts = { method, headers: {} }
-  if (body) {
-    if (isFormData) {
-      opts.body = body
-    } else {
-      opts.headers['Content-Type'] = 'application/json'
-      opts.body = JSON.stringify(body)
-    }
-  }
-  const res = await fetch(`${BASE}${path}`, opts)
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({ detail: res.statusText }))
-    throw new Error(err.detail ?? res.statusText)
-  }
-  return res.json()
+export async function analyzeApp({ file, description, lang = 'fr' }) {
+  const form = new FormData();
+  form.append('description', description || '');
+  form.append('language', lang);
+  if (file) form.append('file', file);
+
+  const res = await fetch(`${BASE}/analyze`, { method: 'POST', body: form });
+  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || 'Error');
+  return res.json();
 }
 
-export const api = {
-  analyzeApk: (file) => {
-    const form = new FormData()
-    form.append('file', file)
-    return request('POST', '/analyze', form, true)
-  },
-  generateTests: (sessionId, findingIds) =>
-    request('POST', '/generate-tests', { session_id: sessionId, finding_ids: findingIds }),
-  downloadUrl: (sessionId) => `${BASE}/download/${sessionId}`,
-  getSession: (sessionId) => request('GET', `/session/${sessionId}`),
-  deleteSession: (sessionId) => request('DELETE', `/session/${sessionId}`),
-  llmInfo: () => request('GET', '/llm/info'),
+export async function generateThreatModel(sessionId, { answers, framework, lang = 'fr' }) {
+  const res = await fetch(`${BASE}/session/${sessionId}/generate`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ answers, framework, language: lang }),
+  });
+  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || 'Error');
+  return res.json();
+}
+
+export function exportUrl(sessionId) {
+  return `${BASE}/export/${sessionId}`;
 }

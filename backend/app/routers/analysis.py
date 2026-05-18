@@ -1,55 +1,81 @@
-from fastapi import APIRouter, HTTPException, UploadFile, File
+import os
+import uuid
+from pathlib import Path
 
-from app.services import apk_analyzer
+from fastapi import APIRouter, File, Form, HTTPException, UploadFile
+
+from app.config import settings
+from app.models.app_context import AppContext
+from app.models.session import Session
+from app.services import apk_extractor, threat_modeler
+from app.utils.session_store import get_session, save_session, delete_session
 
 router = APIRouter()
 
-_MAX_APK_SIZE = 100 * 1024 * 1024  # 100 Mo
+_MAX_APK_BYTES = 100 * 1024 * 1024  # 100 MB
 
 
 @router.post("/analyze")
-async def analyze_apk(file: UploadFile = File(...)):
-    if not file.filename or not file.filename.endswith(".apk"):
-        raise HTTPException(status_code=400, detail="Le fichier doit être un APK (.apk).")
+async def analyze(
+    description: str = Form(default=""),
+    language: str = Form(default="fr"),
+    file: UploadFile | None = File(default=None),
+):
+    """Optional APK upload + description → session_id, extracted context, missing questions."""
+    ctx = AppContext(description=description)
 
-    data = await file.read()
-    if len(data) > _MAX_APK_SIZE:
-        raise HTTPException(status_code=413, detail="APK trop volumineux (max 100 Mo).")
-    if len(data) == 0:
-        raise HTTPException(status_code=400, detail="Fichier vide.")
+    if file is not None:
+        if not (file.filename or "").endswith(".apk"):
+            raise HTTPException(status_code=400, detail="File must be an APK (.apk).")
 
-    try:
-        session = await apk_analyzer.analyze_apk(data)
-    except Exception as exc:
-        raise HTTPException(status_code=422, detail=f"Échec de l'analyse : {exc}") from exc
+        data = await file.read()
+        if len(data) == 0:
+            raise HTTPException(status_code=400, detail="Empty file.")
+        if len(data) > _MAX_APK_BYTES:
+            raise HTTPException(status_code=413, detail="APK too large (max 100 MB).")
+
+        tmp_dir = Path(settings.tmp_dir)
+        tmp_dir.mkdir(parents=True, exist_ok=True)
+        apk_path = tmp_dir / f"{uuid.uuid4()}.apk"
+        apk_path.write_bytes(data)
+
+        try:
+            ctx = apk_extractor.extract_apk(str(apk_path))
+            ctx.description = description
+        finally:
+            try:
+                os.unlink(apk_path)
+            except OSError:
+                pass
+
+    session_id = str(uuid.uuid4())
+    questions = await threat_modeler.generate_missing_questions(ctx, lang=language)
+
+    session = Session(
+        session_id=session_id,
+        status="extracted",
+        app_context=ctx,
+        missing_questions=questions,
+    )
+    save_session(session)
 
     return {
-        "session_id": session.id,
-        "package_name": session.package_name,
-        "app_name": session.app_name,
-        "findings": [f.model_dump() for f in session.findings],
+        "session_id": session_id,
+        "app_context": ctx.model_dump(),
+        "missing_questions": questions,
     }
 
 
 @router.get("/session/{session_id}")
-async def get_session(session_id: str):
-    session = apk_analyzer.get_session(session_id)
+async def get_session_route(session_id: str):
+    session = get_session(session_id)
     if not session:
-        raise HTTPException(status_code=404, detail="Session introuvable.")
-    return {
-        "id": session.id,
-        "package_name": session.package_name,
-        "app_name": session.app_name,
-        "status": session.status,
-        "findings_count": len(session.findings),
-        "tests_count": len(session.tests),
-        "created_at": session.created_at.isoformat(),
-    }
+        raise HTTPException(status_code=404, detail="Session not found.")
+    return session.model_dump()
 
 
 @router.delete("/session/{session_id}")
-async def delete_session(session_id: str):
-    deleted = apk_analyzer.delete_session(session_id)
-    if not deleted:
-        raise HTTPException(status_code=404, detail="Session introuvable.")
+async def delete_session_route(session_id: str):
+    if not delete_session(session_id):
+        raise HTTPException(status_code=404, detail="Session not found.")
     return {"deleted": True}

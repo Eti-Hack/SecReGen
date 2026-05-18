@@ -3,7 +3,7 @@ from app.services.llm.base import LLMProvider
 
 
 def get_llm_provider() -> LLMProvider:
-    """Retourne le provider LLM configuré via la variable d'env LLM_PROVIDER."""
+    """Return the LLM provider configured via the LLM_PROVIDER env variable."""
     provider = settings.llm_provider.lower()
 
     if provider == "anthropic":
@@ -25,4 +25,4 @@ def get_llm_provider() -> LLMProvider:
         from app.services.llm.providers.claude_code import ClaudeCodeProvider
         return ClaudeCodeProvider()
 
-    raise ValueError(f"Provider LLM inconnu : {provider!r}")
+    raise ValueError(f"Unknown LLM provider: {provider!r}")
